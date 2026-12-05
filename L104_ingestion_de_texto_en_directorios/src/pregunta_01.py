@@ -1,3 +1,12 @@
+from pathlib import Path
+import pandas as pd
+
+ACTIVITY_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = ACTIVITY_DIR / "data"
+SUBMISSION_DIR = ACTIVITY_DIR / "submission"
+
+SUBMISSION_DIR.mkdir(parents=True, exist_ok=True)
+
 def pregunta_01():
     """
     Las frases de este laboratorio no están en una tabla, sino en miles de
@@ -26,4 +35,19 @@ def pregunta_01():
         ...
     """
 
-    raise NotImplementedError
+    for carpeta in ["train", "test"]:
+        carpeta_principal = DATA_DIR / carpeta
+        df = pd.DataFrame(columns=["phrase", "target"])
+
+        for archivo_txt in sorted(carpeta_principal.rglob("*.txt")):
+            nombre_subcarpeta = archivo_txt.parent.name
+
+            with archivo_txt.open("r", encoding="utf-8") as f:
+                contenido = f.read().strip()
+
+            df.loc[len(df)] = [
+                contenido,
+                nombre_subcarpeta,
+            ]
+
+        df.to_csv(SUBMISSION_DIR / f"{carpeta}_dataset.csv", index=False)
