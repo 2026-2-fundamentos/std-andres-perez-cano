@@ -1,3 +1,10 @@
+from pathlib import Path
+import pandas as pd
+
+ACTIVITY_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = ACTIVITY_DIR / "data" / "solicitudes_de_credito.csv.gz"
+SUBMISSION_DIR = ACTIVITY_DIR / "submission" / "solicitudes_de_credito.csv"
+
 def pregunta_01():
     """
     El archivo `data/solicitudes_de_credito.csv.gz` contiene las solicitudes de
@@ -33,5 +40,50 @@ def pregunta_01():
         femenino;comercio;almacen de ropa en;los cerros el vergel;2;...
         ...
     """
-
-    raise NotImplementedError
+    df = pd.read_csv(DATA_DIR, sep=";", dtype=str)
+    df = df.drop(columns=["Unnamed: 0"])
+  
+    columnas = [
+        "sexo",
+        "tipo_de_emprendimiento",
+        "idea_negocio",
+        "barrio",
+        "línea_credito",
+    ]
+  
+    # 1. Limpieza completa de textos (minúsculas, guiones, espacios múltiples y bordes)
+    df[columnas] = df[columnas].apply(
+        lambda col: col.str.lower()
+        .str.replace("_", " ", regex=False)
+        .str.replace("-", " ", regex=False)
+        .str.replace(r"\s+", " ", regex=True)
+        .str.strip()
+    )
+  
+    # 2. Unificación de fechas (incluyendo %d-%m-%Y por si hay guiones)
+    s_fechas = df["fecha_de_beneficio"].astype(str).str.strip()
+    fechas = pd.to_datetime(s_fechas, format="%d/%m/%Y", errors="coerce")
+    for fmt in ["%d-%m-%Y", "%Y-%m-%d", "%Y/%m/%d"]:
+      fechas = fechas.fillna(pd.to_datetime(s_fechas, format=fmt, errors="coerce"))
+    df["fecha_de_beneficio"] = fechas.dt.strftime("%Y-%m-%d")
+  
+    # 3. Conversión de números enteros
+    df["estrato"] = df["estrato"].astype(str).str.strip().astype(int)
+    df["monto_del_credito"] = (
+        df["monto_del_credito"]
+        .astype(str)
+        .str.replace("$", "", regex=False)
+        .str.replace(",", "", regex=False)
+        .str.strip()
+        .astype(float)
+        .astype(int)
+    )
+  
+    # 4. Eliminar nulos (excepto en comuna_ciudadano) y duplicados al final
+    columnas_a_revisar = [col for col in df.columns if col != "comuna_ciudadano"]
+    df = df.dropna(subset=columnas_a_revisar)
+    df = df.drop_duplicates()
+  
+    df.to_csv(SUBMISSION_DIR, sep=";", index=False)
+  
+    return df
