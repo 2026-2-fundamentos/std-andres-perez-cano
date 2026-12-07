@@ -1,3 +1,12 @@
+from pathlib import Path
+import pandas as pd
+import json
+
+ACTIVITY_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = ACTIVITY_DIR / "data" / "insurance.csv.gz"
+REPORT_FILE = ACTIVITY_DIR / "submission" / "privacy_report.json"
+PUBLISHED_FILE = ACTIVITY_DIR / "submission" / "insurance_published.csv"
+
 def pregunta_01():
     """
     Una aseguradora quiere publicar datos de sus afiliados para que un grupo
@@ -79,5 +88,134 @@ def pregunta_01():
           ...
         }
     """
+    #Ajuste datos
+    insurance = pd.read_csv(DATA_DIR)
+    insurance = insurance[["age", "sex", "bmi", "children", "region", "smoker", "charges"]]
+    insurance["age"] = pd.cut(
+        insurance["age"],
+        bins=[18, 30, 40, 50, 65],
+        labels=["18-29", "30-39", "40-49", "50-64"],
+        right=False,
+    ).astype(str)
+    
+    insurance["bmi"] = pd.cut(
+        insurance["bmi"],
+        bins=[0, 18.5, 25, 30, 100],
+        labels=["bajo peso", "normal", "sobrepeso", "obesidad"],
+        right=False,
+    ).astype(str)
+    
+    insurance["children"] = pd.cut(
+        insurance["children"],
+        bins=[0, 1, 3, 20],
+        labels=["0", "1-2", "3+"],
+        right=False,
+    ).astype(str)
+    
+    insurance = insurance.rename(columns={"age": "age_group", "bmi": "bmi_group", "children": "children_group"})
+    
+    #Original
+    orig_qi = ['age', 'sex', 'bmi', 'children', 'region']
+    df = pd.read_csv(DATA_DIR)
+    
+    tamanos_originales = df.groupby(orig_qi).size()
+    
+    original_k = int(tamanos_originales.min())
+    original_unique_records = int((tamanos_originales == 1).sum())
 
-    raise NotImplementedError
+    mean_charges_original = df["charges"].mean()
+
+    smoker_original = df["smoker"].value_counts()
+    smoker_rate_original = smoker_original["yes"] / df.shape[0]
+    
+    #Children_with
+    cols_with = ["age_group", "sex", "bmi_group", "children_group", "region"]
+
+    tamanos_with = insurance.groupby(cols_with).size()
+    
+    equivalence_classes_with = int(len(tamanos_with))       
+    k_before_suppression_with = int(tamanos_with.min())
+
+    tamano_por_fila_with = insurance.groupby(cols_with)["smoker"].transform("size")
+
+    publicados_with = insurance[tamano_por_fila_with >= 5].copy()
+    
+    suppressed_records_with = int((tamano_por_fila_with < 5).sum())
+    published_records_with = int(len(publicados_with))
+    published_classes_with = int(publicados_with.groupby(cols_with).ngroups)
+
+    valores_unicos_smoker_with = publicados_with.groupby(cols_with)["smoker"].transform("nunique")
+
+    sin_diversidad_with = valores_unicos_smoker_with == 1
+    
+    records_without_smoker_diversity_with = int(sin_diversidad_with.sum())
+    classes_without_smoker_diversity_with = int(publicados_with[sin_diversidad_with].groupby(cols_with).ngroups)
+    
+    #Children_without
+    cols_without = ["age_group", "sex", "bmi_group", "region"]
+    
+    tamanos_without = insurance.groupby(cols_without).size()
+    
+    equivalence_classes_without = int(len(tamanos_without))       
+    k_before_suppression_without = int(tamanos_without.min())
+    
+    tamano_por_fila_without = insurance.groupby(cols_without)["smoker"].transform("size")
+
+    publicados_without = insurance[tamano_por_fila_without >= 5].copy()
+    publicados_without = publicados_without.drop(columns=["children_group"])
+    
+    suppressed_records_without = int((tamano_por_fila_without < 5).sum())
+    published_records_without = int(len(publicados_without))
+    published_classes_without = int(publicados_without.groupby(cols_without).ngroups)
+
+    valores_unicos_smoker_without = publicados_without.groupby(cols_without)["smoker"].transform("nunique")
+
+    sin_diversidad_without = valores_unicos_smoker_without == 1
+    
+    records_without_smoker_diversity_without = int(sin_diversidad_without.sum())
+    classes_without_smoker_diversity_without = int(publicados_without[sin_diversidad_without].groupby(cols_without).ngroups)
+    
+    mean_charges_published = publicados_without["charges"].mean()
+
+    smoker_published = publicados_without["smoker"].value_counts()
+    smoker_rate_published = smoker_published["yes"] / publicados_without.shape[0]
+
+    publicados_without.to_csv(PUBLISHED_FILE, index=False)
+
+    #Reporte
+    cosas = {
+        "original_k": original_k,
+        "original_unique_records": original_unique_records,
+        "schemes": { 
+          "with_children": {
+            "quasi_identifiers": cols_with,
+            "equivalence_classes": equivalence_classes_with, 
+            "k_before_suppression": k_before_suppression_with,
+            "suppressed_records": suppressed_records_with,
+            "published_records": published_records_with,
+            "published_classes": published_classes_with,
+            "classes_without_smoker_diversity": classes_without_smoker_diversity_with,
+            "records_without_smoker_diversity": records_without_smoker_diversity_with 
+            },
+          "without_children": {
+            "quasi_identifiers": cols_without,
+            "equivalence_classes": equivalence_classes_without,  
+            "k_before_suppression": k_before_suppression_without,  
+            "suppressed_records": suppressed_records_without,
+            "published_records": published_records_without,
+            "published_classes": published_classes_without,
+            "classes_without_smoker_diversity": classes_without_smoker_diversity_without,
+            "records_without_smoker_diversity": records_without_smoker_diversity_without
+            }
+        },
+        "selected_scheme": "without_children",
+        "mean_charges_original": mean_charges_original,
+        "mean_charges_published": mean_charges_published,
+        "smoker_rate_original": smoker_rate_original,
+        "smoker_rate_published": smoker_rate_published
+    }
+    with open(REPORT_FILE, "w", encoding="utf-8") as archivo:
+          json.dump(cosas, archivo, indent=4, ensure_ascii=False)
+    
+    
+    return cosas
