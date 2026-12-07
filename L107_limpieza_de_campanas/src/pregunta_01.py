@@ -1,5 +1,41 @@
+from pathlib import Path
 import pandas as pd
+import numpy as np
 
+ACTIVITY_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = ACTIVITY_DIR / "data" 
+SUBMISSION_DIR = ACTIVITY_DIR / "submission" 
+
+def cliente(df_total):
+  cliente = df_total[["client_id", "age", "job", "marital", "education", "credit_default", "mortgage"]].copy()
+  cliente['job'] = cliente['job'].str.replace('.', '', regex=False)
+  cliente['job'] = cliente['job'].str.replace('-', '_', regex=False)
+  cliente['education'] = cliente['education'].str.replace('.', '_', regex=False)
+  cliente['education'] = cliente['education'].replace('unknown', np.nan)
+  mapeo = {'yes': 1, 'no': 0, 'unknown': 0}
+  for col in ['credit_default', 'mortgage']:
+      cliente[col] = cliente[col].map(mapeo)
+  cliente.to_csv(SUBMISSION_DIR / "client.csv", sep=",", index=False)
+  return cliente
+
+def campaña(df_total):
+  campaña = df_total[["client_id", "number_contacts", "contact_duration", "previous_campaign_contacts", "previous_outcome", "campaign_outcome"]].copy()
+  mapeo = {'success': 1, 'nonexistent': 0, 'failure': 0}
+  for col in ['previous_outcome']:
+      campaña[col] = campaña[col].map(mapeo)
+  mapeo2 = {'yes': 1, 'no': 0}
+  for col in ['campaign_outcome']:
+      campaña[col] = campaña[col].map(mapeo2)
+  fecha = df_total[["month", "day"]].copy()
+  fecha_str = "2022-" + fecha['month'].astype(str) + "-" + fecha['day'].astype(str)
+  campaña['last_contact_date'] = pd.to_datetime(fecha_str, format='%Y-%b-%d').dt.strftime('%Y-%m-%d')
+  campaña.to_csv(SUBMISSION_DIR / "campaign.csv", sep=",", index=False)
+  return campaña
+
+def economico(df_total):
+  economico = df_total[["client_id", "cons_price_idx", "euribor_three_months"]].copy()
+  economico.to_csv(SUBMISSION_DIR / "economics.csv", sep=",", index=False)
+  return economico
 
 def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """
@@ -43,4 +79,7 @@ def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+    dfs = [pd.read_csv(DATA_DIR /f"bank-marketing-campaing-{i}.csv.gz") for i in range(10)]
+    df_total = pd.concat(dfs, ignore_index=True)
+
+    return cliente(df_total), campaña(df_total), economico(df_total)
