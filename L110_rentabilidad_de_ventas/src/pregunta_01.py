@@ -1,4 +1,11 @@
 import pandas as pd
+from pathlib import Path
+
+ACTIVITY_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = ACTIVITY_DIR / "data" / "superstore_orders.csv.gz"
+PUBLISHED_FILE1 = ACTIVITY_DIR / "submission" / "profitability_summary.csv"
+PUBLISHED_FILE2 = ACTIVITY_DIR / "submission" / "discount_summary.csv"
+PUBLISHED_FILE3 = ACTIVITY_DIR / "submission" / "priority_segments.csv"
 
 
 def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -49,5 +56,74 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         0%,166,170539.05,29472.3789,0.1728,0.488,...
         ...
     """
+    #Original
+    df = pd.read_csv(DATA_DIR,sep=";")
+    df["Sales"] = df["Sales"].str.replace(",", ".")
+    df['Sales'] = pd.to_numeric(df['Sales'], errors='coerce')
+    df["Profit"] = df["Profit"].str.replace(",", ".")
+    df['Profit'] = pd.to_numeric(df['Profit'], errors='coerce')
+    df["Discount"] = df["Discount"].str.replace(",", ".")
+    df['Discount'] = pd.to_numeric(df['Discount'], errors='coerce') 
+    
+    #Primer DF
+    profitability_summary = pd.DataFrame(columns=["lines", "orders", "sales", "profit", "profit_margin", "loss_lines", "loss_line_rate", "lost_profit"])
+    profitability_summary.loc[0] = [int(df.shape[0]), int(df['Order ID'].nunique()),
+    df['Sales'].sum(), df['Profit'].sum(), df['Profit'].sum() / df['Sales'].sum(), sum(df['Profit'] < 0), sum(df['Profit'] < 0) / df.shape[0],
+    abs(df[df['Profit'] < 0]['Profit'].sum())]
+    profitability_summary.to_csv(PUBLISHED_FILE1, index=False)
 
-    raise NotImplementedError
+    #Segundo DF
+    discount_summary = pd.DataFrame(columns=["discount_band", "lines", "sales", "profit", "profit_margin", "loss_line_rate", "lost_profit"])
+    discount_summary.loc[len(discount_summary)] = ["0%", sum((df['Discount'] == 0)), df[df['Discount'] == 0]['Sales'].sum(),
+                                                   df[df['Discount'] == 0]['Profit'].sum(),
+                                                  (df[df['Discount'] == 0]['Profit'].sum())/(df[df['Discount'] == 0]['Sales'].sum()),
+                                                   sum((df[df['Discount'] == 0]['Profit'] < 0) / sum(df['Discount'] == 0)),
+                                                   abs(df[df['Discount'] == 0]['Profit'][df[df['Discount'] == 0]['Profit'] < 0].sum())
+                                                   ]
+    discount_summary.loc[len(discount_summary)] = ["1%-5%", sum(((df['Discount'] > 0) & (df['Discount'] <= 0.05))),
+                                                   df[(df['Discount'] > 0) & (df['Discount'] <= 0.05)]['Sales'].sum(),
+                                                   df[(df['Discount'] > 0) & (df['Discount'] <= 0.05)]['Profit'].sum(),
+                    (df[(df['Discount'] > 0) & (df['Discount'] <= 0.05)]['Profit'].sum())/(df[(df['Discount'] > 0) & (df['Discount'] <= 0.05)]['Sales'].sum()),
+                     sum(df[(df['Discount'] > 0) & (df['Discount'] <= 0.05)]['Profit'] < 0) / sum(((df['Discount'] > 0) & (df['Discount'] <= 0.05))),
+                     abs(df[(df['Discount'] > 0) & (df['Discount'] <= 0.05)]['Profit'][df[(df['Discount'] > 0) & (df['Discount'] <= 0.05)]['Profit'] < 0].sum())
+                                                   ]
+    discount_summary.loc[len(discount_summary)] = ["6%-10%", sum(((df['Discount'] > 0.05) & (df['Discount'] <= 0.10))),
+                                                   df[(df['Discount'] > 0.05) & (df['Discount'] <= 0.10)]['Sales'].sum(),
+                                                   df[(df['Discount'] > 0.05) & (df['Discount'] <= 0.10)]['Profit'].sum(),
+                    (df[(df['Discount'] > 0.05) & (df['Discount'] <= 0.10)]['Profit'].sum())/(df[(df['Discount'] > 0.05) & (df['Discount'] <= 0.10)]['Sales'].sum()),
+                     sum(df[(df['Discount'] > 0.05) & (df['Discount'] <= 0.10)]['Profit'] < 0) / sum(((df['Discount'] > 0.05) & (df['Discount'] <= 0.10))),
+                     abs(df[(df['Discount'] > 0.05) & (df['Discount'] <= 0.10)]['Profit'][df[(df['Discount'] > 0.05) & (df['Discount'] <= 0.10)]['Profit'] < 0].sum())
+                                                   ]
+    discount_summary.loc[len(discount_summary)] = ["más de 10%", sum(df['Discount'] > 0.10), df[df['Discount'] > 0.10]['Sales'].sum(),
+                                                   df[df['Discount'] > 0.10]['Profit'].sum(),
+                                                  (df[df['Discount'] > 0.10]['Profit'].sum())/(df[df['Discount'] > 0.10]['Sales'].sum()),
+                                                   sum(df[df['Discount'] > 0.10]['Profit'] < 0) / sum(df['Discount'] > 0.10),
+                                                   abs(df[df['Discount'] > 0.10]['Profit'][df[df['Discount'] > 0.10]['Profit'] < 0].sum())
+                                                   ]
+    
+    discount_summary.to_csv(PUBLISHED_FILE2, index=False)
+
+    #Tercer DF
+
+    top5 = df[(df['Profit'] < 0) & (df.groupby(['Customer Segment', 'Product Category'])['Profit'].transform('size') >= 100)].groupby(['Customer Segment', 'Product Category'])['Profit'].sum().abs().nlargest(5).reset_index(name='lost_profit')
+    datos = df.groupby(['Customer Segment', 'Product Category'], as_index=False).agg(
+        lines=('Profit', 'count'),
+        sales=('Sales', 'sum'),
+        profit=('Profit', 'sum')
+    )
+    
+    priority_segments = pd.merge(
+        top5,
+        datos,
+        on=['Customer Segment', 'Product Category'],
+        how='left'
+    )
+    
+    priority_segments['profit_margin'] = priority_segments['profit'] / priority_segments['sales']
+    priority_segments = priority_segments[['Customer Segment', 'Product Category', 'lines', 'sales', 'profit', 'profit_margin', 'lost_profit' ]]
+    priority_segments.to_csv(PUBLISHED_FILE3, index=False)
+
+    return profitability_summary, discount_summary, priority_segments
+
+   
+
